@@ -5,6 +5,7 @@ by reading the zone status back. In LIVE mode a failed/unconfirmed command raise
 424 and the stored state is not changed for that zone.
 """
 import asyncio
+import functools
 import re
 import copy
 import uuid
@@ -20,6 +21,15 @@ import linkplay
 router = APIRouter(prefix="/api")
 D = {}  # injected by server: db, state_key, log_limit
 _amp_lock = asyncio.Lock()
+_cmd_lock = asyncio.Lock()  # one room/party/layout command at a time, so two taps can't overwrite each other
+
+
+def one_at_a_time(fn):
+    @functools.wraps(fn)
+    async def inner(*a, **kw):
+        async with _cmd_lock:
+            return await fn(*a, **kw)
+    return inner
 DOC = {"key": "main"}
 SYNC_EVERY_S = 5
 
@@ -404,7 +414,8 @@ async def sync(doc, force=False):
             doc["status"][r["id"]].update(got[r["amp_zone"]])
     doc["amp_error"] = f"No status reply for: {', '.join(missing)}" if missing else None
     doc["synced_at"] = _now()
-    await store(doc)
+    # Only the amp readings: a slow poll must never write back old party or layout data.
+    await D["db"].listen.update_one(DOC, {"$set": {"status": doc["status"], "amp_error": doc["amp_error"], "synced_at": doc["synced_at"]}})
 
 
 def view(doc):
@@ -601,12 +612,16 @@ async def _guarded(doc, coro):
 
 @router.get("/listen")
 async def get_listen():
-    doc = await load()
-    await sync(doc)
-    return view(doc)
+    if _cmd_lock.locked():  # a command is changing things right now; it returns the fresh view itself
+        return view(await load())
+    async with _cmd_lock:
+        doc = await load()
+        await sync(doc)
+        return view(doc)
 
 
 @router.post("/listen/sync")
+@one_at_a_time
 async def post_sync():
     doc = await load()
     await sync(doc, force=True)
@@ -616,6 +631,7 @@ async def post_sync():
 
 
 @router.post("/listen/room/{rid}")
+@one_at_a_time
 async def set_room(rid: str, req: RoomReq):
     doc = await load()
     r = room(doc, rid)
@@ -640,6 +656,7 @@ async def set_room(rid: str, req: RoomReq):
 
 
 @router.post("/listen/party")
+@one_at_a_time
 async def set_party(req: PartyReq):
     doc = await load()
     if req.active == doc["party"]["active"]:
@@ -648,6 +665,7 @@ async def set_party(req: PartyReq):
 
 
 @router.post("/listen/party/source")
+@one_at_a_time
 async def set_party_source(req: PartySourceReq):
     doc = await load()
     if not doc["party"]["active"]:
@@ -659,6 +677,7 @@ async def set_party_source(req: PartySourceReq):
 
 
 @router.post("/listen/party/room/{rid}")
+@one_at_a_time
 async def set_party_room(rid: str, req: PartyRoomReq):
     doc = await load()
     keep = list(doc["party"]["rooms"])
@@ -670,6 +689,7 @@ async def set_party_room(rid: str, req: PartyRoomReq):
 
 
 @router.post("/listen/party/master")
+@one_at_a_time
 async def party_master(req: PartyMasterReq):
     doc = await load()
     p = doc["party"]
@@ -739,12 +759,14 @@ async def wiim_status(wid: str, ip: Optional[str] = None):
 
 
 @router.post("/listen/restore-defaults")
+@one_at_a_time
 async def post_restore_defaults():
     doc = await load()
     return await _guarded(doc, restore_defaults(doc))
 
 
 @router.put("/listen/wiim/{wid}")
+@one_at_a_time
 async def put_wiim(wid: str, req: WiimItem):
     ip = req.ip.strip()
     if ip and not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ip):
@@ -758,6 +780,7 @@ async def put_wiim(wid: str, req: WiimItem):
 
 
 @router.put("/listen/layout")
+@one_at_a_time
 async def put_layout(req: LayoutReq):
     doc = await load()
     ids = [r.id for r in req.rooms]
@@ -923,6 +946,7 @@ async def reorder_shortcuts(req: ReorderReq):
 
 
 @router.post("/shortcuts/{sid}/run")
+@one_at_a_time
 async def run_shortcut_api(sid: str):
     sc = await _get_sc(sid)
     doc = await load()

@@ -249,3 +249,9 @@ drivers can reach them (Telnet/RS232/HTTP/RTSP).
 - Fix: listen.store() no longer writes layout keys (rooms, party_sources, wiims, arc_inputs) unless layout=True (only PUT /listen/layout). Save re-reads and verifies WiiM IPs, logs "[layout] saved WiiMs" on the mini-PC, UI toast lists saved IPs or says which did not save.
 - Test: backend/tests/test_layout_race.py (fails on old code, passes now). Needs user confirmation on mini-PC.
 - Follow-up: big pinned "Save settings" never saved the Rooms section (likely what the user pressed). Now: WiiM rows auto-save on blur/Enter/Check via PUT /api/listen/wiim/{id} (toast "<name> saved · IP"); "Save settings" also saves unsaved Rooms & sources edits. WiiM row wraps on phones so the IP is visible.
+
+## Party Mode reliability fix
+- Causes (live amp only): sync() wrote whole doc (stale party) back; concurrent commands (quick taps) overwrote each other; UI poll response arriving after a tap showed old state.
+- Fix: sync writes only status/amp_error/synced_at; all room/party/layout/shortcut-run commands serialized with _cmd_lock (one_at_a_time); GET /listen skips sync while a command runs; ListenContext ignores refreshes started before a command.
+- Test: backend/tests/test_party_live_race.py (slow fake live amp; quick-tap test fails on old code). Needs on-site confirmation.
+- Known stale test: test_iter22_cookie_auth::test_preset_crud_order (legacy presets removed by request).

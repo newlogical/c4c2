@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 
@@ -9,10 +9,13 @@ export const ListenProvider = ({ children }) => {
   const [data, setData] = useState(null);
   const [shortcuts, setShortcuts] = useState([]);
   const [busy, setBusy] = useState(false);
+  const gen = useRef(0); // bumped by every command; a refresh that started earlier is stale
 
   const refresh = useCallback(async () => {
+    const g = gen.current;
     try {
-      setData(await api.listen());
+      const d = await api.listen();
+      if (g === gen.current) setData(d);
     } catch (e) {
       if (e?.response?.status !== 401) console.warn("Listen refresh failed", e);
     }
@@ -36,12 +39,16 @@ export const ListenProvider = ({ children }) => {
   // Amp actions return the fresh room view. On failure show the amp's error and re-read the real state.
   const run = useCallback(async (promise, okMsg) => {
     setBusy(true);
+    gen.current += 1;
     try {
-      setData(await promise);
+      const d = await promise;
+      gen.current += 1;
+      setData(d);
       if (okMsg) toast.success(okMsg);
       return true;
     } catch (e) {
       toast.error(errText(e));
+      gen.current += 1;
       await refresh();
       return false;
     } finally {
