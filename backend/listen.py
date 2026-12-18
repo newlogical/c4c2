@@ -38,9 +38,9 @@ DEFAULT_ROOMS = [
      "sources": [{"input": 1, "label": "TV"}, {"input": 3, "label": "Mobile Device"}]},
     {"id": "office", "name": "Office", "amp_zone": 2, "visible": True, "default_input": 5, "max_volume": 100, "tv_id": "tv_office",
      "sources": [{"input": 5, "label": "TV", "wiim": "wiim1", "wiim_mode": "bluetooth"},
-                 {"input": 5, "label": "Mobile Device", "wiim": "wiim1", "wiim_mode": "wifi"}]},
+                 {"input": 5, "label": "Mobile Device", "wiim": "wiim1", "wiim_mode": "wifi"}, {"input": 1, "label": "Living Room TV"}]},
     {"id": "master", "name": "Master Bedroom", "amp_zone": 3, "visible": True, "default_input": 2, "max_volume": 100, "tv_id": "tv_master",
-     "sources": [{"input": 2, "label": "TV"}, {"input": 4, "label": "Mobile Device"}]},
+     "sources": [{"input": 2, "label": "TV"}, {"input": 4, "label": "Mobile Device"}, {"input": 1, "label": "Living Room TV"}]},
     {"id": "bathroom", "name": "Bathroom", "amp_zone": 4, "visible": True, "default_input": 6, "max_volume": 100, "tv_id": None,
      "sources": [{"input": 6, "label": "Mobile Device", "wiim": "wiim2", "wiim_mode": "wifi"}, {"input": 1, "label": "Living Room TV"},
                  {"input": 5, "label": "Office TV"}, {"input": 2, "label": "Master Bedroom TV"}]},
@@ -61,6 +61,11 @@ FOUR = ["living", "office", "master", "bathroom"]
 # Office TV is left out on purpose: its sound goes to the Office WiiM over Bluetooth.
 DEFAULT_ARC_INPUTS = {"1": "tv_living", "2": "tv_master"}
 ARC_TRIES = 4
+# Per-TV "TV sound" choice: ceiling speakers (ARC), the TV's own speakers, or both at once.
+TV_SOUND_OUTPUT = {"system": "audioSystem", "tv": "speaker", "both": "speaker_hdmi"}
+TV_SOUND_LABELS = {"system": "Speakers", "tv": "TV speakers", "both": "Both"}
+LRTV_SHORTCUT = {"name": "Living Room TV Everywhere", "icon": "Tv", "description": "Living Room TV sound in all four rooms",
+                 "rooms": {}, "party": {"enabled": True, "input": 1, "rooms": FOUR}}
 
 DEFAULT_WIIMS = [{"id": "wiim1", "name": "Office WiiM", "ip": "", "amp_input": 5},
                  {"id": "wiim2", "name": "Bathroom WiiM", "ip": "", "amp_input": 6}]
@@ -72,6 +77,7 @@ DEFAULT_SHORTCUTS = [
      "rooms": {"living": {"input": 1}, "office": {"input": 5}, "master": {"input": 2}, "bathroom": {"input": 6}}},
     {"name": "Music Everywhere", "icon": "PartyPopper", "description": "Party Mode: Mobile Device in all four rooms",
      "rooms": {}, "party": {"enabled": True, "input": 3, "rooms": FOUR}},
+    LRTV_SHORTCUT,
     {"name": "Bathroom TV Audio", "icon": "Bath", "description": "Bathroom plays the Living Room TV",
      "rooms": {"bathroom": {"input": 1}}},
     {"name": "Good Night", "icon": "Moon", "description": "Turn off all four speaker zones",
@@ -100,6 +106,7 @@ async def load() -> dict:
     doc["_amp"] = (st.get("config") or {}).get("amp") or {}
     doc.setdefault("wiims", copy.deepcopy(DEFAULT_WIIMS))
     doc.setdefault("arc_inputs", dict(DEFAULT_ARC_INPUTS))
+    doc.setdefault("tv_sound", {})
     for r in doc["rooms"]:
         doc["status"].setdefault(r["id"], {"power": False, "input": r["default_input"], "volume": 30, "mute": False})
     return doc
@@ -272,12 +279,24 @@ async def _tv(tv_id):
     return {**((t.get("sets") or {}).get(tv_id) or {}), "live": bool(t.get("live"))}, name
 
 
+async def tv_sound_mode(tv_id):
+    d = await D["db"].listen.find_one(DOC, {"_id": 0, "tv_sound": 1}) or {}
+    return (d.get("tv_sound") or {}).get(tv_id, "system")
+
+
 async def ensure_arc(tv_id, tries=None):
-    """Check the TV's sound output and switch it to Audio System (ARC). Failures only warn (Device Health)."""
+    """Put the TV's sound output back to what its "TV sound" choice says (ARC by default). Failures only warn (Device Health)."""
+    mode = await tv_sound_mode(tv_id)
+    if mode == "tv":  # the client chose the TV's own speakers: leave the TV alone until changed in the app
+        return {"ok": True, "skipped": True, "name": (await _tv(tv_id))[1]}
+    return await ensure_output(tv_id, TV_SOUND_OUTPUT[mode], tries)
+
+
+async def ensure_output(tv_id, target, tries=None):
     tries = tries or ARC_TRIES
     conn, name = await _tv(tv_id)
-    entry = {"driver": "SonyBravia", "transport": "Bravia REST (audio 1.1)", "command": "setSoundSettings outputTerminal=audioSystem",
-             "note": f"{name}: sound output → Audio System (ARC)", "timestamp": _now()}
+    entry = {"driver": "SonyBravia", "transport": "Bravia REST (audio 1.1)", "command": f"setSoundSettings outputTerminal={target}",
+             "note": f"{name}: sound output → {OUTPUT_LABELS.get(target, target)}", "timestamp": _now()}
     if not conn["live"]:
         await log([{**entry, "status": "simulated"}])
         result = {"ok": True, "simulated": True}
@@ -286,12 +305,12 @@ async def ensure_arc(tv_id, tries=None):
         for i in range(tries):  # a TV that was just woken needs a few seconds before it answers
             try:
                 before = await asyncio.to_thread(drivers.tv.get_output, conn)
-                if before != "audioSystem":
-                    await asyncio.to_thread(drivers.tv.set_output, conn)
+                if before != target:
+                    await asyncio.to_thread(drivers.tv.set_output, conn, target)
                     await asyncio.sleep(1)
                     after = await asyncio.to_thread(drivers.tv.get_output, conn)
-                    if after != "audioSystem":
-                        raise RuntimeError(f"TV still reports sound output '{after}'")
+                    if after != target:
+                        raise RuntimeError(f"TV still reports sound output '{OUTPUT_LABELS.get(after, after)}'")
                 result = {"ok": True, "was": before}
                 break
             except Exception as e:
@@ -328,11 +347,14 @@ async def tv_sound_check():
     tv_ids = list(((st.get("config") or {}).get("tv") or {}).get("sets") or {})
 
     async def one(tv_id):
-        if tv_id in arc_tvs:
+        mode = doc["tv_sound"].get(tv_id, "system")
+        if tv_id in arc_tvs and mode != "tv":
+            target = TV_SOUND_OUTPUT[mode]
             r = await ensure_arc(tv_id, tries=1)
-            r = {**r, "output": "audioSystem" if r["ok"] and not r.get("simulated") else None, "fixed": r.get("was") not in (None, "audioSystem")}
+            r = {**r, "output": target if r["ok"] and not r.get("simulated") else None, "fixed": r.get("was") not in (None, target)}
         else:
             r = await _check_only(tv_id)
+        r["tv_sound"] = TV_SOUND_LABELS[mode] if tv_id in arc_tvs else None
         r["output_label"] = OUTPUT_LABELS.get(r.get("output"), r.get("output"))
         return {"tv_id": tv_id, "expects_arc": tv_id in arc_tvs, **r}
     return {"checked_at": _now(), "tvs": list(await asyncio.gather(*(one(t) for t in tv_ids)))}
@@ -424,6 +446,7 @@ def view(doc):
             "rooms": [{**r, "status": doc["status"][r["id"]], "in_party": party["active"] and r["id"] in party["rooms"]}
                       for r in doc["rooms"]],
             "party_sources": doc["party_sources"], "wiims": doc["wiims"], "wiim_modes": WIIM_MODES,
+            "tv_sound": doc["tv_sound"], "arc_inputs": doc["arc_inputs"], "arc_tvs": sorted(set(doc["arc_inputs"].values())),
             "party": {k: party[k] for k in ("active", "input", "rooms")}}
 
 
@@ -698,6 +721,43 @@ async def party_master(req: PartyMasterReq):
     return await _guarded(doc, apply(doc, {rid: {"volume": doc["status"][rid]["volume"] + req.delta} for rid in p["rooms"]}))
 
 
+class TvSoundReq(BaseModel):
+    mode: Literal["system", "tv", "both"]
+
+
+@router.post("/listen/room/{rid}/tv-sound")
+@one_at_a_time
+async def set_tv_sound(rid: str, req: TvSoundReq):
+    doc = await load()
+    r = room(doc, rid)
+    tv_id = r.get("tv_id")
+    tv_input = next((int(k) for k, v in doc["arc_inputs"].items() if v == tv_id), None)
+    if not tv_id or tv_input is None:
+        raise HTTPException(400, f"{r['name']} has no TV sound choice")
+    task = _arc_tasks.pop(tv_id, None)
+    if task and not task.done():
+        task.cancel()  # an earlier "back to ARC" retry must not undo this choice
+    res = await ensure_output(tv_id, TV_SOUND_OUTPUT[req.mode], tries=2)
+    if not res["ok"]:
+        hint = " — this TV may not offer TV speakers and the room speakers at once" if req.mode == "both" else ""
+        raise HTTPException(424, f"{res['name']} did not switch to {TV_SOUND_LABELS[req.mode]}{hint}: {res['error']}")
+    doc["tv_sound"][tv_id] = req.mode
+    await D["db"].listen.update_one(DOC, {"$set": {f"tv_sound.{tv_id}": req.mode}})
+
+    async def go():
+        in_party = doc["party"]["active"] and rid in doc["party"]["rooms"]
+        if req.mode == "tv":
+            if in_party:
+                await party_leave(doc, rid, restore=False)
+                _close_party_if_empty(doc, list(doc["party"]["rooms"]))
+            await apply(doc, {rid: {"power": False}})
+        elif not in_party:
+            src = find_source(r, inp=tv_input) or {"input": tv_input, "label": "TV"}
+            doc["status"][rid]["source_label"] = src["label"]
+            await apply(doc, {rid: {"power": True, "input": tv_input}})
+    return await _guarded(doc, go())
+
+
 _DEMO_TRACKS = {"wiim1": ("Sunday Morning", "Maroon 5"), "wiim2": ("Here Comes the Sun", "The Beatles")}
 _demo_playing: Dict[str, bool] = {}
 
@@ -885,6 +945,25 @@ async def migrate_layout_v2():
         await db.listen.update_one(DOC, {"$set": {k: doc[k] for k in ("rooms", "party_sources", "party", "wiims")}})
     await db.shortcuts.update_many({"name": "Music Everywhere", "party.input": 6}, {"$set": {"party.input": 3, "updated_at": _now()}})
     await db.meta.insert_one({"key": "listen_layout_v2_wiim"})
+
+
+async def migrate_layout_v3():
+    """One time: Living Room TV as a source in Office and Master Bedroom, plus the Living Room TV Everywhere shortcut."""
+    db = D["db"]
+    if await db.meta.find_one({"key": "listen_layout_v3_lrtv"}):
+        return
+    doc = await db.listen.find_one(DOC, {"_id": 0, "rooms": 1})
+    if doc:
+        for r in doc["rooms"]:
+            srcs = r.setdefault("sources", [])
+            if r["id"] in ("office", "master") and not any(x["input"] == 1 or x["label"] == "Living Room TV" for x in srcs):
+                srcs.append({"input": 1, "label": "Living Room TV", "wiim": None, "wiim_mode": None})
+        await db.listen.update_one(DOC, {"$set": {"rooms": doc["rooms"]}})
+    if await db.meta.find_one({"key": "seed_shortcuts_v1"}) and not await db.shortcuts.find_one({"name": LRTV_SHORTCUT["name"]}):
+        last = await db.shortcuts.find_one({}, {"_id": 0, "order": 1}, sort=[("order", -1)])
+        await db.shortcuts.insert_one({"id": str(uuid.uuid4()), "party": None, "restore_defaults": False, **copy.deepcopy(LRTV_SHORTCUT),
+                                       "favorite": True, "order": (last["order"] + 1) if last else 0, "created_at": _now(), "updated_at": _now()})
+    await db.meta.insert_one({"key": "listen_layout_v3_lrtv"})
 
 
 async def _get_sc(sid):

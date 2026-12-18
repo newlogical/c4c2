@@ -206,6 +206,7 @@ export const SettingsDrawer = ({ open, onClose, onRunWizard, onOpenHealth, saver
                 <p>2. <b>WS66i</b>: set the rear switch to ETHERNET, enter its IP, then set each room's sources under Rooms &amp; sources.</p>
                 <p>3. <b>Ecobee</b>: enter the HomeKit setup code from the thermostat (Menu → Settings → HomeKit) and tap Pair.</p>
                 <p>4. <b>Sony Bravia TVs</b>: enter IP + MAC + PSK + HDMI input. On each TV set a Pre-Shared Key (Network → IP control) and enable "Remote start" for Wake-on-LAN.</p>
+                <p>5. <b>TV sound keeps switching back by itself?</b> That's the TV's HDMI control (BRAVIA Sync), not this app. On that TV: Settings → Channels &amp; Inputs → External inputs → BRAVIA Sync settings → turn off <b>BRAVIA Sync control</b>, then pick TV sound again in the room. If the ceiling speakers then go silent on Speakers, turn it back on: that TV needs it for ARC.</p>
                 <p className="pt-1">Flip each device to LIVE → Test connection → Save.</p>
               </div>
             </details>

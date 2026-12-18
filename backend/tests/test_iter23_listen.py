@@ -54,8 +54,8 @@ def test_listen_structure(s):
     assert vis == FOUR
     assert not r["zone5"]["visible"] and not r["zone6"]["visible"]
     assert [x["input"] for x in r["living"]["sources"]] == [1, 3]
-    assert [x["input"] for x in r["office"]["sources"]] == [5, 5]
-    assert [x["input"] for x in r["master"]["sources"]] == [2, 4]
+    assert [x["input"] for x in r["office"]["sources"]] == [5, 5, 1]
+    assert [x["input"] for x in r["master"]["sources"]] == [2, 4, 1]
     assert [x["input"] for x in r["bathroom"]["sources"]] == [6, 1, 5, 2]
     assert r["bathroom"]["tv_id"] is None
     assert [x["input"] for x in d["party_sources"]] == [3, 1, 5, 2]

@@ -5,6 +5,7 @@ import { useListen } from "@/context/ListenContext";
 import { VolumeControl } from "@/components/listen/VolumeControl";
 import { StatusPill, Switch } from "@/components/listen/StatusPill";
 import { useWiimNowPlaying, NowPlayingText, PlayPauseButton } from "@/components/listen/WiimNowPlaying";
+import { TvSoundPicker } from "@/components/listen/TvSoundPicker";
 
 const srcIcon = (label) => (/tv/i.test(label) ? Tv : /mobile|phone/i.test(label) ? Smartphone : Speaker);
 
@@ -37,6 +38,7 @@ export const RoomPanel = ({ room, data, onRemote }) => {
     : picked;
   const shared = (src) => room.sources.filter((x) => x.input === src.input).length > 1;
   const send = (body) => run(api.listenRoom(room.id, body));
+  const silentTv = (inp) => (data.tv_sound || {})[(data.arc_inputs || {})[String(inp)]] === "tv";
 
   return (
     <div className="space-y-4" data-testid={`room-panel-${room.id}`}>
@@ -70,6 +72,14 @@ export const RoomPanel = ({ room, data, onRemote }) => {
           TV sound comes over Bluetooth. If it's silent, turn the TV off and on so it reconnects to the WiiM.
         </p>
       )}
+
+      {s.power && !room.in_party && picked && silentTv(picked.input) && (
+        <p className="text-xs px-1" style={{ color: "var(--c4-amber)" }} data-testid="room-tv-speakers-hint">
+          That TV is set to its own speakers, so nothing reaches these speakers. Set its TV sound to Speakers or Both.
+        </p>
+      )}
+
+      <TvSoundPicker room={room} data={data} />
 
       <div className="glass rounded-2xl p-4">
         <p className="text-[11px] font-semibold uppercase tracking-wider mb-3" style={{ color: "var(--c4-muted)" }}>Volume</p>
