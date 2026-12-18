@@ -8,7 +8,7 @@ import { PartyPanel } from "@/components/listen/PartyPanel";
 import { FavoriteShortcuts } from "@/components/listen/FavoriteShortcuts";
 
 const RoomTabs = ({ rooms, tab, setTab, partyOn }) => (
-  <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0" role="tablist" data-testid="room-tabs">
+  <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap sm:overflow-visible" role="tablist" data-testid="room-tabs">
     {[...rooms.map((r) => ({ id: r.id, label: r.name, on: r.status.power })), { id: "party", label: "Party Mode", on: partyOn }].map((t) => {
       const sel = tab === t.id;
       return (

@@ -1,0 +1,34 @@
+{
+  "summary": "Frontend test of TV sound picker, Living Room TV sources, 'Living Room TV Everywhere' shortcut, Party Mode, the commissioning guide step 5 and a WiiM IP regression check, at 390x844 and 1920x1080. Every requested flow passed. Living/Master show the tv-sound card with 3 buttons, and the active button is highlighted and disabled. Office/Bathroom have no card. 'TV speakers' shows the correct toast, turns the room speakers off and shows the hint; the choice survives 15s and a reload. 'Both' and 'Speakers' power the room back on playing TV and hide the hint. Master behaves the same way. source-office-1 and source-master-1 select Living Room TV, and room-tv-speakers-hint shows when Living Room is set to TV speakers and goes away after 'Both'. The shortcut turns Party on with input 1 in all 4 rooms. Party master up/down changes every room by ±5. Leaving and rejoining Office works. The state did not flip back after 15s. Toggling off restored each room's previous source, and nothing flipped after 15s. The guide has step 5 about BRAVIA Sync. The WiiM IP saves on blur with a toast and survives a reload. No horizontal overflow on phone. Final state: Living and Master TV sound = Speakers, Party off, WiiM IP restored to 192.168.0.211.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/shortcuts/{Living Room TV Everywhere}/run and party join", "issue": "If Living Room TV sound is 'TV speakers', running the shortcut (or picking Living Room TV as the party source) turns Party on with input 1 in all rooms and puts Living Room back in the party. tv_sound correctly stays 'tv' (ARC is not forced), but every room plays silence with no warning."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Party Mode while the source TV is on its own speakers", "issue": "PartyPanel has no hint like room-tv-speakers-hint. RoomPanel hides its hint while the room is in the party, so a silent party gets no explanation.", "affected_selectors": ["[data-testid='party-panel']", "[data-testid='party-source-1']"]}
+    ],
+    "design_issues": [
+      {"screen": "Listen tab at 1920px", "issues": ["Room tabs overflow the narrow centre column. With Party Mode selected the first tab is cut off ('iving Room')."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Optional: show a hint in PartyPanel (or a toast from the shortcut) when the party source is an ARC TV set to 'TV speakers', or offer to switch that TV to Speakers/Both",
+    "Optional: scroll the selected room tab into view, or wrap the tabs on desktop"
+  ],
+  "critical_code_review_comments": [
+    "TvSoundPicker hides itself unless room.tv_id is in arc_tvs, which matches the requirement that Office is excluded.",
+    "set_tv_sound cancels any pending ARC retry task before switching, so a 'TV speakers' choice is not undone. Confirmed: the choice stayed for more than 15s.",
+    "listen.py is 1032 lines, over the 700-line guideline. Consider splitting party, tv-sound and shortcuts into separate modules."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not requested", "frontend": "100% of requested flows"},
+  "seed_data_creation": "None. The WiiM IP was changed to 192.168.0.77 for the test and set back to 192.168.0.211.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Unlock with a fetch to /api/auth/pin, then reload. Shortcut id for 'Living Room TV Everywhere': eaad14fd-0e08-481c-a69a-e0bddd9c12ba. Office sources TV and Mobile Device share input 5, so their testids get index suffixes; Living Room TV is source-office-1. Toasts are read from [data-sonner-toast]."
+}

@@ -255,3 +255,10 @@ drivers can reach them (Telnet/RS232/HTTP/RTSP).
 - Fix: sync writes only status/amp_error/synced_at; all room/party/layout/shortcut-run commands serialized with _cmd_lock (one_at_a_time); GET /listen skips sync while a command runs; ListenContext ignores refreshes started before a command.
 - Test: backend/tests/test_party_live_race.py (slow fake live amp; quick-tap test fails on old code). Needs on-site confirmation.
 - Known stale test: test_iter22_cookie_auth::test_preset_crud_order (legacy presets removed by request).
+
+## Client notes (Dec 2026)
+- Living Room TV source added to Office + Master (migrate_layout_v3) and "Living Room TV Everywhere" shortcut (Party Mode input 1, all four rooms).
+- TV sound per ARC TV room (Living, Master; not Office): Speakers=audioSystem / TV speakers=speaker (room amp off, ARC no longer forced until changed in app) / Both=speaker_hdmi (error if TV does not support). POST /api/listen/room/{rid}/tv-sound. Hints when a source/party uses a TV set to its own speakers.
+- Commissioning guide step 5: BRAVIA Sync control can force output back.
+- Tests: backend/tests/test_tv_sound.py; iteration_26 frontend 100%. Room tabs wrap on desktop.
+- Needs on-site check: Sony "speaker_hdmi" (Both) support per model.

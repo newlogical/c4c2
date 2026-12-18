@@ -53,6 +53,12 @@ export const PartyPanel = ({ data }) => {
         })}
       </div>
 
+      {(data.tv_sound || {})[(data.arc_inputs || {})[String(p.input)]] === "tv" && (
+        <p className="text-xs px-1" style={{ color: "var(--c4-amber)" }} data-testid="party-tv-speakers-hint">
+          That TV is set to its own speakers, so the party rooms will be silent. Open its room and set TV sound to Speakers or Both.
+        </p>
+      )}
+
       {p.active && (
         <div className="glass rounded-2xl p-4 flex items-center justify-between" data-testid="party-master">
           <span className="text-sm font-semibold">All party rooms</span>
